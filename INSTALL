@@ -1,0 +1,26 @@
+sudo install -m 755 target/release/revr /usr/bin/revr
+
+sudo tee /etc/systemd/system/revr.service >/dev/null <<'EOF'
+[Unit]
+Description=revr reverse proxy
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/mnt/home-ext/workspace/revr
+ExecStart=/usr/bin/revr /mnt/home-ext/workspace/revr/proxy.toml
+Environment=RUST_LOG=revr=info
+Environment=REVR_LOG=/mnt/home-ext/workspace/revr/revr.log
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now revr

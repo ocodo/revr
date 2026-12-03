@@ -1,24 +1,18 @@
-
-default:
-    @just --list
-
-build:
-    cargo build --release
-
-run:
-    cargo run --release
-
-check:
-    cargo check
-
 fmt:
     cargo fmt -- --check
 
 fmt-fix:
     cargo fmt
 
-clean:
-    cargo clean
+check:
+    cargo check
 
-install:
-    cargo install --path .
+build:
+    cargo build
+
+release:
+    cargo build --release
+
+install: release
+    sudo install -m 755 target/release/revr /usr/bin/revr
+

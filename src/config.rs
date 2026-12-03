@@ -127,7 +127,6 @@ impl Config {
             toml::from_str(contents).map_err(|error| format!("Invalid TOML: {error}"))?;
 
         config.validate()?;
-
         Ok(config)
     }
 
