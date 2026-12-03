@@ -1,0 +1,99 @@
+# Revr
+
+A lightweight HTTP/HTTPS reverse proxy written in Rust. Routes requests to local services based on their hostname, with built-in TLS termination and HTTP-to-HTTPS redirection.
+
+## Installation
+
+    git clone https://github.com/your-username/revr.git
+    cd revr
+    cargo build --release
+
+## Configuration
+
+Create `proxy.toml`:
+
+    [system]
+    tld = "example.com"
+
+    [names]
+    api = 3000
+    web = 8080
+
+    [tls]
+    cert = "./certs/cert.pem"
+    key = "./certs/key.pem"
+
+### Required settings
+
+- `system.tld`: Base domain for virtual hosts.
+- `names`: Maps subdomains to local service ports.
+- `tls.cert`: Path to TLS certificate (PEM).
+- `tls.key`: Path to TLS private key (PEM).
+
+The configuration above creates these routes:
+
+| Hostname | Upstream |
+|---|---|
+| api.example.com | 127.0.0.1:3000 |
+| web.example.com | 127.0.0.1:8080 |
+
+### Optional settings
+
+`[listen]` controls the listening address and ports. Its defaults are:
+
+    [listen]
+    address = "0.0.0.0"
+    http_port = 80
+    https_port = 443
+    https_redirect = true
+
+## Usage
+
+Start with the default configuration:
+
+    ./target/release/revr
+
+Specify a configuration file:
+
+    ./target/release/revr /etc/revr/proxy.toml
+
+Alternatively, set `REVR_CONFIG`.
+
+Configuration priority: command-line argument, `REVR_CONFIG`, then `proxy.toml`.
+
+## DNS
+
+Point your domain and subdomains to the server running Revr.
+
+For example, configure an A record for `*.example.com` pointing to your server IP.
+
+For local development, add entries to `/etc/hosts`:
+
+    127.0.0.1 api.example.com
+    127.0.0.1 web.example.com
+
+## Logging
+
+Logs are written to stderr and `./revr.log` by default.
+
+Customize the log file and log level:
+
+    REVR_LOG=/var/log/revr.log RUST_LOG=debug ./target/release/revr
+
+## Notes
+
+- Upstream services must listen on localhost.
+- TLS terminates at Revr; upstream connections use HTTP.
+- HTTP-to-HTTPS redirection can be disabled with `https_redirect = false`.
+- Configuration changes require a restart.
+- WebSocket proxying and automatic certificate management are not supported.
+
+
+# WebSocket - Todo
+
+- Preserve the incoming `Upgrade` handshake.
+- Forward the upgrade request to the selected upstream.
+- Handle the upstream `101 Switching Protocols` response.
+- Relay frames bidirectionally until either side disconnects.
+
+
