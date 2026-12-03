@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Revr WebSocket check</title>
+    <style>
+      body {
+        max-width: 760px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+
+      fieldset {
+        display: grid;
+        gap: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+      }
+
+      label {
+        display: grid;
+        gap: 0.25rem;
+      }
+
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 0.4rem;
+      }
+
+      .buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 1rem 0;
+      }
+
+      #log {
+        background: #111;
+        color: #eee;
+        min-height: 12rem;
+        overflow-wrap: anywhere;
+        padding: 1rem;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Revr WebSocket check</h1>
+    <p>
+      Connect to a configured WebSocket endpoint. The current example allows
+      <code>couchbox</code> over both protocols and <code>music</code> over
+      <code>wss://</code> only. Other routes should reject upgrades.
+    </p>
+
+    <fieldset>
+      <label>
+        Route hostname
+        <input id="host" value="couchbox.hub" autocomplete="off">
+      </label>
+      <label>
+        Protocol
+        <select id="scheme">
+          <option value="ws">ws://</option>
+          <option value="wss">wss://</option>
+        </select>
+      </label>
+      <label>
+        WebSocket path
+        <input id="path" value="/" autocomplete="off">
+      </label>
+      <label>
+        Message to send
+        <input id="message" value="hello from revr test" autocomplete="off">
+      </label>
+    </fieldset>
+
+    <div class="buttons">
+      <button id="connect">Connect</button>
+      <button id="send" disabled>Send message</button>
+      <button id="close" disabled>Close</button>
+    </div>
+
+    <h2>Quick checks</h2>
+    <div class="buttons">
+      <button data-host="couchbox.hub" data-scheme="ws">couchbox ws</button>
+      <button data-host="couchbox.hub" data-scheme="wss">couchbox wss</button>
+      <button data-host="music.hub" data-scheme="wss">music wss</button>
+      <button data-host="music.hub" data-scheme="ws">music ws (redirects)</button>
+      <button data-host="hn.hub" data-scheme="wss">hn wss (blocked)</button>
+    </div>
+
+    <h2>Activity</h2>
+    <pre id="log" aria-live="polite"></pre>
+
+    <p>
+      Set the path to an endpoint that accepts WebSocket upgrades. Browsers hide
+      the HTTP status for a rejected handshake; inspect DevTools Network for
+      the underlying 308 redirect or 403 response.
+    </p>
+
+    <script>
+      const hostInput = document.querySelector("#host");
+      const schemeInput = document.querySelector("#scheme");
+      const pathInput = document.querySelector("#path");
+      const messageInput = document.querySelector("#message");
+      const logElement = document.querySelector("#log");
+      const sendButton = document.querySelector("#send");
+      const closeButton = document.querySelector("#close");
+      let socket;
+
+      function log(message) {
+        const time = new Date().toLocaleTimeString();
+        logElement.textContent += `[${time}] ${message}\n`;
+        logElement.scrollTop = logElement.scrollHeight;
+      }
+
+      function connect(host = hostInput.value, scheme = schemeInput.value) {
+        if (!/^[a-z0-9.-]+$/i.test(host)) {
+          log(`Invalid hostname: ${host}`);
+          return;
+        }
+
+        if (socket && socket.readyState < WebSocket.CLOSING) {
+          socket.close();
+        }
+
+        const path = pathInput.value.startsWith("/")
+          ? pathInput.value
+          : `/${pathInput.value}`;
+        const url = `${scheme}://${host}${path}`;
+        log(`Connecting to ${url}`);
+
+        socket = new WebSocket(url);
+        socket.addEventListener("open", () => {
+          log("Connected; WebSocket upgrade succeeded");
+          sendButton.disabled = false;
+          closeButton.disabled = false;
+        });
+        socket.addEventListener("message", (event) => {
+          log(`Received: ${String(event.data)}`);
+        });
+        socket.addEventListener("error", () => {
+          log("Connection failed; inspect DevTools Network for the handshake status");
+        });
+        socket.addEventListener("close", (event) => {
+          log(`Closed: code=${event.code}, clean=${event.wasClean}`);
+          sendButton.disabled = true;
+          closeButton.disabled = true;
+        });
+      }
+
+      document.querySelector("#connect").addEventListener("click", () => connect());
+      sendButton.addEventListener("click", () => {
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(messageInput.value);
+          log(`Sent: ${messageInput.value}`);
+        }
+      });
+      closeButton.addEventListener("click", () => socket?.close());
+
+      document.querySelectorAll("[data-host]").forEach((button) => {
+        button.addEventListener("click", () => {
+          hostInput.value = button.dataset.host;
+          schemeInput.value = button.dataset.scheme;
+          connect(button.dataset.host, button.dataset.scheme);
+        });
+      });
+    </script>
+  </body>
+</html>

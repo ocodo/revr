@@ -47,8 +47,10 @@ The configuration above creates these routes:
     https_port = 443
     https_redirect = true
     http_whitelist = ["api"]
+    websocket_whitelist = ["api", "web"]
 
 - `http_whitelist`: Route names from `[names]` that should be proxied over HTTP without redirect. They remain available over HTTPS too. Defaults to an empty list, so HTTPS redirection is enabled for every route.
+- `websocket_whitelist`: Route names from `[names]` allowed to upgrade to WebSockets; defaults to an empty list. With `https_redirect = true`, a route must also be in `http_whitelist` to use plain `ws://`; otherwise clients should use `wss://`. Other routes reject upgrades.
 
 ## Usage
 
@@ -89,15 +91,7 @@ Customize the log file and log level:
 - TLS terminates at Revr; upstream connections use HTTP.
 - HTTP-to-HTTPS redirection can be disabled with `https_redirect = false`.
 - Configuration changes require a restart.
-- WebSocket proxying and automatic certificate management are not supported.
-
-
-# WebSocket - Todo
-
-- Preserve the incoming `Upgrade` handshake.
-- Forward the upgrade request to the selected upstream.
-- Handle the upstream `101 Switching Protocols` response.
-- Relay frames bidirectionally until either side disconnects.
+- WebSocket extension negotiation and automatic certificate management are not supported.
 
 # HTML Errors
 

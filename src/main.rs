@@ -72,6 +72,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .iter()
         .map(|name| format!("{}.{}", name.to_ascii_lowercase(), config.system.tld))
         .collect();
+    let websocket_whitelist: Vec<String> = config
+        .listen
+        .websocket_whitelist
+        .iter()
+        .map(|name| format!("{}.{}", name.to_ascii_lowercase(), config.system.tld))
+        .collect();
+    let http_websocket_whitelist = websocket_whitelist.clone();
 
     let cert_path = config.tls.cert.clone();
     let key_path = config.tls.key.clone();
@@ -81,10 +88,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let http_server = async move {
         let http_router = if https_redirect {
             tracing::info!("HTTP requests will redirect to HTTPS");
-            redirect_router(http_state, https_addr.port(), http_whitelist)
+            redirect_router(
+                http_state,
+                https_addr.port(),
+                http_whitelist,
+                http_websocket_whitelist,
+            )
         } else {
             tracing::info!("HTTP requests will be proxied directly");
-            router(http_state, "http")
+            router(http_state, "http", http_websocket_whitelist)
         };
 
         tracing::info!(
@@ -117,7 +129,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
         axum_server::bind_rustls(https_addr, tls_config)
             .serve(
-                router(https_state, "https")
+                router(https_state, "https", websocket_whitelist)
                     .into_make_service_with_connect_info::<std::net::SocketAddr>(),
             )
             .await?;

@@ -25,7 +25,8 @@ address = "0.0.0.0"
 http_port = 80
 https_port = 443
 https_redirect = true
-http_whitelist = []
+http_whitelist = ["couchbox"] # couchbox accepts both HTTP and HTTPS
+websocket_whitelist = ["couchbox", "music"] # couchbox accepts ws/wss; music uses wss only; other routes reject upgrades
 
 [tls]
 cert = "certs/fullchain.pem"

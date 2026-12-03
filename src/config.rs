@@ -40,6 +40,9 @@ pub struct ListenConfig {
 
     #[serde(default)]
     pub http_whitelist: Vec<String>,
+
+    #[serde(default)]
+    pub websocket_whitelist: Vec<String>,
 }
 
 impl Default for ListenConfig {
@@ -50,6 +53,7 @@ impl Default for ListenConfig {
             https_port: default_https_port(),
             https_redirect: default_https_redirect(),
             http_whitelist: Vec::new(),
+            websocket_whitelist: Vec::new(),
         }
     }
 }
@@ -162,6 +166,22 @@ impl Config {
             }
         }
 
+        for name in &self.listen.websocket_whitelist {
+            if !valid_dns_name(name) {
+                return Err(format!("Invalid WebSocket whitelist route: {name}"));
+            }
+
+            if !self
+                .names
+                .keys()
+                .any(|route| route.eq_ignore_ascii_case(name))
+            {
+                return Err(format!(
+                    "WebSocket whitelist route is not configured: {name}"
+                ));
+            }
+        }
+
         if self.listen.http_port == 0 {
             return Err("HTTP port cannot be zero".to_string());
         }
@@ -238,5 +258,37 @@ mod tests {
         let error = parse_config(r#"http_whitelist = ["missing"]"#).unwrap_err();
 
         assert!(error.contains("HTTP whitelist route is not configured"));
+    }
+
+    #[test]
+    fn websocket_whitelist_defaults_to_empty() {
+        let config = parse_config("").unwrap();
+
+        assert!(config.listen.websocket_whitelist.is_empty());
+    }
+
+    #[test]
+    fn websocket_whitelist_accepts_configured_route_names() {
+        let config = parse_config(r#"websocket_whitelist = ["api", "gist.gitcodo"]"#).unwrap();
+
+        assert_eq!(
+            config.listen.websocket_whitelist,
+            vec!["api", "gist.gitcodo"]
+        );
+    }
+
+    #[test]
+    fn websocket_whitelist_rejects_unknown_route_names() {
+        let error = parse_config(r#"websocket_whitelist = ["missing"]"#).unwrap_err();
+
+        assert!(error.contains("WebSocket whitelist route is not configured"));
+    }
+
+    #[test]
+    fn example_config_parses_with_both_whitelists() {
+        let config = Config::parse(include_str!("../proxy.toml.example")).unwrap();
+
+        assert_eq!(config.listen.http_whitelist, vec!["couchbox"]);
+        assert_eq!(config.listen.websocket_whitelist, vec!["couchbox", "music"]);
     }
 }
