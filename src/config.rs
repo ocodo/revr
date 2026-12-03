@@ -1,3 +1,4 @@
+
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -8,7 +9,6 @@ use std::{
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
-    #[serde(default)]
     pub system: SystemConfig,
 
     pub names: BTreeMap<String, u16>,
@@ -16,24 +16,12 @@ pub struct Config {
     #[serde(default)]
     pub listen: ListenConfig,
 
-    #[serde(default)]
     pub tls: TlsConfig,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct SystemConfig {
-    #[serde(default = "default_tld")]
     pub tld: String,
-}
-
-impl Default for SystemConfig {
-    fn default() -> Self {
-        Self { tld: default_tld() }
-    }
-}
-
-fn default_tld() -> String {
-    "hub".to_string()
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,28 +78,8 @@ impl ListenConfig {
 
 #[derive(Debug, Deserialize)]
 pub struct TlsConfig {
-    #[serde(default = "default_cert")]
     pub cert: PathBuf,
-
-    #[serde(default = "default_key")]
     pub key: PathBuf,
-}
-
-impl Default for TlsConfig {
-    fn default() -> Self {
-        Self {
-            cert: default_cert(),
-            key: default_key(),
-        }
-    }
-}
-
-fn default_cert() -> PathBuf {
-    PathBuf::from("certs/fullchain.pem")
-}
-
-fn default_key() -> PathBuf {
-    PathBuf::from("certs/san.key")
 }
 
 impl Config {
@@ -123,8 +91,23 @@ impl Config {
     }
 
     pub fn parse(contents: &str) -> Result<Self, String> {
-        let config: Self =
-            toml::from_str(contents).map_err(|error| format!("Invalid TOML: {error}"))?;
+        let config: Self = toml::from_str(contents).map_err(|error| {
+            match error.message() {
+                "missing field `system`" | "missing field `tld`" => {
+                    "TLD not defined in proxy.toml".to_string()
+                }
+                "missing field `tls`" => {
+                    "TLS configuration not defined in proxy.toml".to_string()
+                }
+                "missing field `cert`" => {
+                    "TLS certificate path not defined in proxy.toml".to_string()
+                }
+                "missing field `key`" => {
+                    "TLS private key path not defined in proxy.toml".to_string()
+                }
+                _ => format!("Invalid TOML: {error}"),
+            }
+        })?;
 
         config.validate()?;
         Ok(config)
