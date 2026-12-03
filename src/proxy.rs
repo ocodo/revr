@@ -64,7 +64,17 @@ fn request_hostname(headers: &HeaderMap, uri: &Uri) -> Option<String> {
     (!hostname.is_empty()).then_some(hostname)
 }
 
-fn error_response(status: StatusCode, message: &'static str) -> Response<Body> {
+async fn error_response(status: StatusCode, message: &'static str) -> Response<Body> {
+    let path = format!("./errors/{}.html", status.as_u16());
+
+    if let Ok(contents) = tokio::fs::read(path).await {
+        return Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .body(Body::from(contents))
+            .unwrap();
+    }
+
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
@@ -80,12 +90,20 @@ async fn redirect_to_https(
     let hostname = match request_hostname(request.headers(), request.uri()) {
         Some(hostname) => hostname,
         None => {
-            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname");
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "Missing or invalid hostname",
+            )
+            .await;
         }
     };
 
     if !state.routes.contains_key(&hostname) {
-        return error_response(StatusCode::NOT_FOUND, "No matching virtual host");
+        return error_response(
+            StatusCode::NOT_FOUND,
+            "No matching virtual host",
+        )
+        .await;
     }
 
     let path = request
@@ -125,7 +143,11 @@ async fn proxy(
         Some(hostname) => hostname,
         None => {
             tracing::warn!(peer = %peer, "Missing or invalid hostname");
-            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname");
+            return error_response(
+                StatusCode::BAD_REQUEST,
+                "Missing or invalid hostname",
+            )
+            .await;
         }
     };
 
@@ -137,7 +159,11 @@ async fn proxy(
                 host = %hostname,
                 "No matching virtual host"
             );
-            return error_response(StatusCode::NOT_FOUND, "No matching virtual host");
+            return error_response(
+                StatusCode::NOT_FOUND,
+                "No matching virtual host",
+            )
+            .await;
         }
     };
 
@@ -185,7 +211,11 @@ async fn proxy(
                 "Upstream request failed"
             );
 
-            return error_response(StatusCode::BAD_GATEWAY, "Upstream unavailable");
+            return error_response(
+                StatusCode::BAD_GATEWAY,
+                "Upstream unavailable",
+            )
+            .await;
         }
     };
 

@@ -96,4 +96,16 @@ Customize the log file and log level:
 - Handle the upstream `101 Switching Protocols` response.
 - Relay frames bidirectionally until either side disconnects.
 
+# HTML Errors
 
+A simple, single-file HTML error page can be placed in `$PWD/errors`, named after its HTTP status code (e.g. `404.html`, `502.html`).
+
+This is deliberately minimal. It should not be taken as an indication that Revr offers static file serving or any other general-purpose web serving features.
+
+It may even have been a mistake to add this feature. Someone will inevitably want a configurable directory, without necessarily knowing what a symlink is for. Someone else will want CSS, images, and a complete asset pipeline for their error pages.
+
+To that and other scope creep, I say no.
+
+Revr is simple and plain on purpose. One host, a bunch of names, local upstreams. That's the idea, the execution and the purpose.
+
+If you want it to do more, ask Claude for something else.
