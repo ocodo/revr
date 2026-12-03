@@ -66,6 +66,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let http_addr = config.listen.http_addr();
     let https_addr = config.listen.https_addr();
     let https_redirect = config.listen.https_redirect;
+    let http_whitelist = config
+        .listen
+        .http_whitelist
+        .iter()
+        .map(|name| format!("{}.{}", name.to_ascii_lowercase(), config.system.tld))
+        .collect();
 
     let cert_path = config.tls.cert.clone();
     let key_path = config.tls.key.clone();
@@ -75,7 +81,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let http_server = async move {
         let http_router = if https_redirect {
             tracing::info!("HTTP requests will redirect to HTTPS");
-            redirect_router(http_state, https_addr.port())
+            redirect_router(http_state, https_addr.port(), http_whitelist)
         } else {
             tracing::info!("HTTP requests will be proxied directly");
             router(http_state, "http")

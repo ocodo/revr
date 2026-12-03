@@ -25,6 +25,7 @@ address = "0.0.0.0"
 http_port = 80
 https_port = 443
 https_redirect = true
+http_whitelist = []
 
 [tls]
 cert = "certs/fullchain.pem"

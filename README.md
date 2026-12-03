@@ -46,6 +46,9 @@ The configuration above creates these routes:
     http_port = 80
     https_port = 443
     https_redirect = true
+    http_whitelist = ["api"]
+
+- `http_whitelist`: Route names from `[names]` that should be proxied over HTTP without redirect. They remain available over HTTPS too. Defaults to an empty list, so HTTPS redirection is enabled for every route.
 
 ## Usage
 

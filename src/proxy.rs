@@ -8,7 +8,12 @@ use axum::{
 };
 use futures_util::TryStreamExt;
 use reqwest::Client;
-use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    sync::Arc,
+    time::Instant,
+};
 
 use crate::config::Config;
 
@@ -42,10 +47,33 @@ pub fn router(state: Arc<AppState>, scheme: &'static str) -> Router {
         .with_state(RouterState { app: state, scheme })
 }
 
-pub fn redirect_router(state: Arc<AppState>, https_port: u16) -> Router {
+pub fn redirect_router(
+    state: Arc<AppState>,
+    https_port: u16,
+    http_whitelist: Vec<String>,
+) -> Router {
+    let http_whitelist = http_whitelist
+        .into_iter()
+        .map(|host| host.to_ascii_lowercase())
+        .collect::<HashSet<_>>();
+
     Router::new()
         .fallback(any(
-            move |State(state): State<Arc<AppState>>, request: Request<Body>| async move {
+            move |State(state): State<Arc<AppState>>,
+                  ConnectInfo(peer): ConnectInfo<SocketAddr>,
+                  request: Request<Body>| async move {
+                if is_http_whitelisted(request.headers(), request.uri(), &http_whitelist) {
+                    return proxy(
+                        State(RouterState {
+                            app: state,
+                            scheme: "http",
+                        }),
+                        ConnectInfo(peer),
+                        request,
+                    )
+                    .await;
+                }
+
                 redirect_to_https(state, https_port, request).await
             },
         ))
@@ -62,6 +90,10 @@ fn request_hostname(headers: &HeaderMap, uri: &Uri) -> Option<String> {
     let hostname = authority.host().trim_end_matches('.').to_ascii_lowercase();
 
     (!hostname.is_empty()).then_some(hostname)
+}
+
+fn is_http_whitelisted(headers: &HeaderMap, uri: &Uri, http_whitelist: &HashSet<String>) -> bool {
+    request_hostname(headers, uri).is_some_and(|hostname| http_whitelist.contains(&hostname))
 }
 
 async fn error_response(status: StatusCode, message: &'static str) -> Response<Body> {
@@ -242,4 +274,29 @@ async fn proxy(
     *response.headers_mut() = headers;
 
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn http_whitelist_matches_exact_host_ignoring_case_and_port() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "Couchbox.hub:80".parse().unwrap());
+        let uri = Uri::from_static("/");
+        let whitelist = HashSet::from(["couchbox.hub".to_string()]);
+
+        assert!(is_http_whitelisted(&headers, &uri, &whitelist));
+    }
+
+    #[test]
+    fn http_whitelist_does_not_match_other_hosts() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "other.couchbox.hub".parse().unwrap());
+        let uri = Uri::from_static("/");
+        let whitelist = HashSet::from(["couchbox.hub".to_string()]);
+
+        assert!(!is_http_whitelisted(&headers, &uri, &whitelist));
+    }
 }

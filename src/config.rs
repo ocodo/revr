@@ -37,6 +37,9 @@ pub struct ListenConfig {
 
     #[serde(default = "default_https_redirect")]
     pub https_redirect: bool,
+
+    #[serde(default)]
+    pub http_whitelist: Vec<String>,
 }
 
 impl Default for ListenConfig {
@@ -46,6 +49,7 @@ impl Default for ListenConfig {
             http_port: default_http_port(),
             https_port: default_https_port(),
             https_redirect: default_https_redirect(),
+            http_whitelist: Vec::new(),
         }
     }
 }
@@ -144,6 +148,20 @@ impl Config {
             }
         }
 
+        for name in &self.listen.http_whitelist {
+            if !valid_dns_name(name) {
+                return Err(format!("Invalid HTTP whitelist route: {name}"));
+            }
+
+            if !self
+                .names
+                .keys()
+                .any(|route| route.eq_ignore_ascii_case(name))
+            {
+                return Err(format!("HTTP whitelist route is not configured: {name}"));
+            }
+        }
+
         if self.listen.http_port == 0 {
             return Err("HTTP port cannot be zero".to_string());
         }
@@ -174,4 +192,51 @@ fn valid_dns_name(name: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_config(listen: &str) -> Result<Config, String> {
+        Config::parse(&format!(
+            r#"
+            [system]
+            tld = "example.com"
+
+            [names]
+            api = 8080
+            "gist.gitcodo" = 8081
+
+            [listen]
+            {listen}
+
+            [tls]
+            cert = "cert.pem"
+            key = "key.pem"
+            "#
+        ))
+    }
+
+    #[test]
+    fn http_whitelist_defaults_to_empty_with_redirect_enabled() {
+        let config = parse_config("").unwrap();
+
+        assert!(config.listen.https_redirect);
+        assert!(config.listen.http_whitelist.is_empty());
+    }
+
+    #[test]
+    fn http_whitelist_accepts_configured_route_names() {
+        let config = parse_config(r#"http_whitelist = ["api", "gist.gitcodo"]"#).unwrap();
+
+        assert_eq!(config.listen.http_whitelist, vec!["api", "gist.gitcodo"]);
+    }
+
+    #[test]
+    fn http_whitelist_rejects_unknown_route_names() {
+        let error = parse_config(r#"http_whitelist = ["missing"]"#).unwrap_err();
+
+        assert!(error.contains("HTTP whitelist route is not configured"));
+    }
 }
