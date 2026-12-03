@@ -1,0 +1,6 @@
+
+/target/
+/certs/
+*.log
+.env
+proxy.toml

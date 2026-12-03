@@ -1,0 +1,195 @@
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    fs,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub system: SystemConfig,
+
+    pub names: BTreeMap<String, u16>,
+
+    #[serde(default)]
+    pub listen: ListenConfig,
+
+    #[serde(default)]
+    pub tls: TlsConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SystemConfig {
+    #[serde(default = "default_tld")]
+    pub tld: String,
+}
+
+impl Default for SystemConfig {
+    fn default() -> Self {
+        Self { tld: default_tld() }
+    }
+}
+
+fn default_tld() -> String {
+    "hub".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListenConfig {
+    #[serde(default = "default_address")]
+    pub address: IpAddr,
+
+    #[serde(default = "default_http_port")]
+    pub http_port: u16,
+
+    #[serde(default = "default_https_port")]
+    pub https_port: u16,
+
+    #[serde(default = "default_https_redirect")]
+    pub https_redirect: bool,
+}
+
+impl Default for ListenConfig {
+    fn default() -> Self {
+        Self {
+            address: default_address(),
+            http_port: default_http_port(),
+            https_port: default_https_port(),
+            https_redirect: default_https_redirect(),
+        }
+    }
+}
+
+fn default_address() -> IpAddr {
+    IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+}
+
+fn default_http_port() -> u16 {
+    80
+}
+
+fn default_https_port() -> u16 {
+    443
+}
+
+fn default_https_redirect() -> bool {
+    true
+}
+
+impl ListenConfig {
+    pub fn http_addr(&self) -> SocketAddr {
+        SocketAddr::new(self.address, self.http_port)
+    }
+
+    pub fn https_addr(&self) -> SocketAddr {
+        SocketAddr::new(self.address, self.https_port)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TlsConfig {
+    #[serde(default = "default_cert")]
+    pub cert: PathBuf,
+
+    #[serde(default = "default_key")]
+    pub key: PathBuf,
+}
+
+impl Default for TlsConfig {
+    fn default() -> Self {
+        Self {
+            cert: default_cert(),
+            key: default_key(),
+        }
+    }
+}
+
+fn default_cert() -> PathBuf {
+    PathBuf::from("certs/fullchain.pem")
+}
+
+fn default_key() -> PathBuf {
+    PathBuf::from("certs/san.key")
+}
+
+impl Config {
+    pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, String> {
+        let contents = fs::read_to_string(path.as_ref())
+            .map_err(|error| format!("Cannot read configuration: {error}"))?;
+
+        Self::parse(&contents)
+    }
+
+    pub fn parse(contents: &str) -> Result<Self, String> {
+        let config: Self =
+            toml::from_str(contents).map_err(|error| format!("Invalid TOML: {error}"))?;
+
+        config.validate()?;
+
+        Ok(config)
+    }
+
+    pub fn routes(&self) -> Vec<(String, SocketAddr)> {
+        self.names
+            .iter()
+            .map(|(name, port)| {
+                (
+                    format!("{}.{}", name.to_ascii_lowercase(), self.system.tld),
+                    SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), *port),
+                )
+            })
+            .collect()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if !valid_dns_name(&self.system.tld) {
+            return Err(format!("Invalid TLD: {}", self.system.tld));
+        }
+
+        if self.names.is_empty() {
+            return Err("At least one route must be configured".to_string());
+        }
+
+        for (name, port) in &self.names {
+            if !valid_dns_name(name) {
+                return Err(format!("Invalid route name: {name}"));
+            }
+
+            if *port == 0 {
+                return Err(format!("Invalid upstream port for {name}: 0"));
+            }
+        }
+
+        if self.listen.http_port == 0 {
+            return Err("HTTP port cannot be zero".to_string());
+        }
+
+        if self.listen.https_port == 0 {
+            return Err("HTTPS port cannot be zero".to_string());
+        }
+
+        if self.listen.http_port == self.listen.https_port {
+            return Err("HTTP and HTTPS ports must be different".to_string());
+        }
+
+        Ok(())
+    }
+}
+
+fn valid_dns_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 253 {
+        return false;
+    }
+
+    name.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && label.as_bytes()[0].is_ascii_alphanumeric()
+            && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
+}

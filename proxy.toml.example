@@ -1,0 +1,39 @@
+# revr - simple reverse proxy
+[system]
+tld = "hub"
+upstream = "127.0.0.1"
+
+[names]
+audiobooks = 13378
+cartesian = 4321
+couchbox = 3911
+"gist.gitcodo" = 6157
+gitcodo = 2323
+hn = 7171
+hnfavorites = 8855
+jupyter = 7654
+mails = 2525
+music = 4533
+sanhost = 6502
+showrss = 2727
+torrentbox = 8880
+transmission = 9091
+uvxytdlp = 7150
+wake = 9880
+
+[listen]
+address = "0.0.0.0"
+http_port = 80
+https_port = 443
+https_redirect = true
+
+# Non-standard overrides (unsupported deployment configurations):
+# http_address = "127.0.0.1"
+# http_port = 8080
+# https_address = "127.0.0.1"
+# https_port = 8443
+
+[tls]
+cert = "certs/fullchain.pem"
+key = "certs/san.key"
+

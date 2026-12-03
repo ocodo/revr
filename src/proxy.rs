@@ -1,0 +1,215 @@
+use axum::{
+    body::Body,
+    extract::{ConnectInfo, State},
+    http::{header, HeaderMap, Request, Response, StatusCode, Uri},
+    response::IntoResponse,
+    routing::any,
+    Router,
+};
+use futures_util::TryStreamExt;
+use reqwest::Client;
+use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Instant};
+
+use crate::config::Config;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub client: Client,
+    pub routes: HashMap<String, SocketAddr>,
+}
+
+#[derive(Clone)]
+struct RouterState {
+    app: Arc<AppState>,
+    scheme: &'static str,
+}
+
+impl AppState {
+    pub fn new(config: &Config) -> Result<Self, reqwest::Error> {
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+
+        let routes = config.routes().into_iter().collect();
+
+        Ok(Self { client, routes })
+    }
+}
+
+pub fn router(state: Arc<AppState>, scheme: &'static str) -> Router {
+    Router::new()
+        .fallback(any(proxy))
+        .with_state(RouterState { app: state, scheme })
+}
+
+pub fn redirect_router(state: Arc<AppState>, https_port: u16) -> Router {
+    Router::new()
+        .fallback(any(
+            move |State(state): State<Arc<AppState>>, request: Request<Body>| async move {
+                redirect_to_https(state, https_port, request).await
+            },
+        ))
+        .with_state(state)
+}
+
+fn request_hostname(headers: &HeaderMap, uri: &Uri) -> Option<String> {
+    let authority = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| uri.authority().map(|value| value.as_str()))?;
+
+    let authority = authority.parse::<axum::http::uri::Authority>().ok()?;
+    let hostname = authority.host().trim_end_matches('.').to_ascii_lowercase();
+
+    (!hostname.is_empty()).then_some(hostname)
+}
+
+fn error_response(status: StatusCode, message: &'static str) -> Response<Body> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Body::from(message))
+        .unwrap()
+}
+
+async fn redirect_to_https(
+    state: Arc<AppState>,
+    https_port: u16,
+    request: Request<Body>,
+) -> Response<Body> {
+    let hostname = match request_hostname(request.headers(), request.uri()) {
+        Some(hostname) => hostname,
+        None => {
+            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname");
+        }
+    };
+
+    if !state.routes.contains_key(&hostname) {
+        return error_response(StatusCode::NOT_FOUND, "No matching virtual host");
+    }
+
+    let path = request
+        .uri()
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/");
+
+    let location = if https_port == 443 {
+        format!("https://{}{}", hostname, path)
+    } else {
+        format!("https://{}:{}{}", hostname, https_port, path)
+    };
+
+    tracing::info!(
+        host = %hostname,
+        location = %location,
+        "Redirecting HTTP to HTTPS"
+    );
+
+    (
+        StatusCode::PERMANENT_REDIRECT,
+        [(header::LOCATION, location)],
+    )
+        .into_response()
+}
+
+async fn proxy(
+    State(state): State<RouterState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request<Body>,
+) -> Response<Body> {
+    let started = Instant::now();
+    let (parts, body) = request.into_parts();
+
+    let hostname = match request_hostname(&parts.headers, &parts.uri) {
+        Some(hostname) => hostname,
+        None => {
+            tracing::warn!(peer = %peer, "Missing or invalid hostname");
+            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname");
+        }
+    };
+
+    let upstream = match state.app.routes.get(&hostname) {
+        Some(upstream) => *upstream,
+        None => {
+            tracing::warn!(
+                peer = %peer,
+                host = %hostname,
+                "No matching virtual host"
+            );
+            return error_response(StatusCode::NOT_FOUND, "No matching virtual host");
+        }
+    };
+
+    let method = parts.method;
+    let uri = parts.uri;
+    let headers = parts.headers;
+
+    let path = uri
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/");
+
+    let target = format!("http://{}{}", upstream, path);
+
+    tracing::info!(
+        peer = %peer,
+        scheme = state.scheme,
+        host = %hostname,
+        method = %method,
+        uri = %uri,
+        upstream = %upstream,
+        "Proxying request"
+    );
+
+    let request_body =
+        reqwest::Body::wrap_stream(body.into_data_stream().map_err(std::io::Error::other));
+
+    let upstream_response = match state
+        .app
+        .client
+        .request(method, &target)
+        .headers(headers)
+        .body(request_body)
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::error!(
+                peer = %peer,
+                host = %hostname,
+                upstream = %target,
+                elapsed_ms = started.elapsed().as_millis(),
+                error = %error,
+                "Upstream request failed"
+            );
+
+            return error_response(StatusCode::BAD_GATEWAY, "Upstream unavailable");
+        }
+    };
+
+    let status = upstream_response.status();
+    let headers = upstream_response.headers().clone();
+
+    tracing::info!(
+        peer = %peer,
+        host = %hostname,
+        upstream = %target,
+        status = %status,
+        elapsed_ms = started.elapsed().as_millis(),
+        "Upstream response"
+    );
+
+    let response_body = Body::from_stream(
+        upstream_response
+            .bytes_stream()
+            .map_err(std::io::Error::other),
+    );
+
+    let mut response = Response::new(response_body);
+    *response.status_mut() = status;
+    *response.headers_mut() = headers;
+
+    response
+}

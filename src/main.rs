@@ -1,0 +1,128 @@
+use std::{env, error::Error, path::Path, sync::Arc};
+
+use revr::{
+    config::Config,
+    proxy::{redirect_router, router, AppState},
+};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .map_err(|_| std::io::Error::other("Failed to install Rustls ring crypto provider"))?;
+
+    let log_path = env::var("REVR_LOG").unwrap_or_else(|_| "./revr.log".to_string());
+
+    if let Some(parent) = Path::new(&log_path).parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)?;
+
+    let (file_writer, _guard) = tracing_appender::non_blocking(file);
+
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(file_writer)
+                .with_ansi(false),
+        )
+        .init();
+
+    let config_path = env::args()
+        .nth(1)
+        .or_else(|| env::var("REVR_CONFIG").ok())
+        .unwrap_or_else(|| "proxy.toml".into());
+
+    let config = Config::load(&config_path).map_err(std::io::Error::other)?;
+
+    let state = Arc::new(AppState::new(&config)?);
+
+    tracing::info!(
+        config = %config_path,
+        log = %log_path,
+        routes = state.routes.len(),
+        "Loaded revr configuration"
+    );
+
+    for (hostname, upstream) in &state.routes {
+        tracing::info!(
+            hostname = %hostname,
+            upstream = %upstream,
+            "Registered virtual host"
+        );
+    }
+
+    let http_addr = config.listen.http_addr();
+    let https_addr = config.listen.https_addr();
+    let https_redirect = config.listen.https_redirect;
+
+    let cert_path = config.tls.cert.clone();
+    let key_path = config.tls.key.clone();
+
+    let http_state = state.clone();
+
+    let http_server = async move {
+        let http_router = if https_redirect {
+            tracing::info!("HTTP requests will redirect to HTTPS");
+            redirect_router(http_state, https_addr.port())
+        } else {
+            tracing::info!("HTTP requests will be proxied directly");
+            router(http_state, "http")
+        };
+
+        tracing::info!(
+            address = %http_addr,
+            "Starting HTTP listener"
+        );
+
+        axum_server::bind(http_addr)
+            .serve(http_router.into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .await?;
+
+        Ok::<(), Box<dyn Error + Send + Sync>>(())
+    };
+
+    let https_state = state.clone();
+
+    let https_server = async move {
+        tracing::info!(
+            address = %https_addr,
+            cert = %cert_path.display(),
+            "Starting HTTPS listener"
+        );
+
+        let tls_config =
+            axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert_path, &key_path)
+                .await
+                .map_err(|error| {
+                    std::io::Error::other(format!("Cannot load TLS certificates: {error}"))
+                })?;
+
+        axum_server::bind_rustls(https_addr, tls_config)
+            .serve(
+                router(https_state, "https")
+                    .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await?;
+
+        Ok::<(), Box<dyn Error + Send + Sync>>(())
+    };
+
+    tracing::info!("revr starting");
+
+    tokio::try_join!(http_server, https_server)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+
+    Ok(())
+}
