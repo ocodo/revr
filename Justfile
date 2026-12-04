@@ -7,7 +7,7 @@ fmt-fix:
 check:
     cargo check
 
-build:
+build: fmt check
     cargo build
 
 release:

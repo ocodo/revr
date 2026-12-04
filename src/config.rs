@@ -1,4 +1,3 @@
-
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -99,21 +98,19 @@ impl Config {
     }
 
     pub fn parse(contents: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(contents).map_err(|error| {
-            match error.message() {
-                "missing field `system`" | "missing field `tld`" => {
-                    "TLD not defined in proxy.toml".to_string()
-                }
-                "missing field `tls`" => {
-                    "TLS configuration not defined in proxy.toml".to_string()
-                }
-                "missing field `cert`" => {
-                    "TLS certificate path not defined in proxy.toml".to_string()
-                }
-                "missing field `key`" => {
-                    "TLS private key path not defined in proxy.toml".to_string()
-                }
-                _ => format!("Invalid TOML: {error}"),
+        let config: Self = serde_yaml::from_str(contents).map_err(|error| {
+            let message = error.to_string();
+            if message.contains("missing field `system`") || message.contains("missing field `tld`")
+            {
+                "TLD not defined in proxy.yaml".to_string()
+            } else if message.contains("missing field `tls`") {
+                "TLS configuration not defined in proxy.yaml".to_string()
+            } else if message.contains("missing field `cert`") {
+                "TLS certificate path not defined in proxy.yaml".to_string()
+            } else if message.contains("missing field `key`") {
+                "TLS private key path not defined in proxy.yaml".to_string()
+            } else {
+                format!("Invalid YAML: {error}")
             }
         })?;
 
@@ -221,19 +218,19 @@ mod tests {
     fn parse_config(listen: &str) -> Result<Config, String> {
         Config::parse(&format!(
             r#"
-            [system]
-            tld = "example.com"
+            system:
+              tld: example.com
 
-            [names]
-            api = 8080
-            "gist.gitcodo" = 8081
+            names:
+              api: 8080
+              "gist.gitcodo": 8081
 
-            [listen]
+            listen:
             {listen}
 
-            [tls]
-            cert = "cert.pem"
-            key = "key.pem"
+            tls:
+              cert: cert.pem
+              key: key.pem
             "#
         ))
     }
@@ -248,14 +245,14 @@ mod tests {
 
     #[test]
     fn http_whitelist_accepts_configured_route_names() {
-        let config = parse_config(r#"http_whitelist = ["api", "gist.gitcodo"]"#).unwrap();
+        let config = parse_config(r#"  http_whitelist: ["api", "gist.gitcodo"]"#).unwrap();
 
         assert_eq!(config.listen.http_whitelist, vec!["api", "gist.gitcodo"]);
     }
 
     #[test]
     fn http_whitelist_rejects_unknown_route_names() {
-        let error = parse_config(r#"http_whitelist = ["missing"]"#).unwrap_err();
+        let error = parse_config(r#"  http_whitelist: ["missing"]"#).unwrap_err();
 
         assert!(error.contains("HTTP whitelist route is not configured"));
     }
@@ -269,7 +266,7 @@ mod tests {
 
     #[test]
     fn websocket_whitelist_accepts_configured_route_names() {
-        let config = parse_config(r#"websocket_whitelist = ["api", "gist.gitcodo"]"#).unwrap();
+        let config = parse_config(r#"  websocket_whitelist: ["api", "gist.gitcodo"]"#).unwrap();
 
         assert_eq!(
             config.listen.websocket_whitelist,
@@ -279,14 +276,14 @@ mod tests {
 
     #[test]
     fn websocket_whitelist_rejects_unknown_route_names() {
-        let error = parse_config(r#"websocket_whitelist = ["missing"]"#).unwrap_err();
+        let error = parse_config(r#"  websocket_whitelist: ["missing"]"#).unwrap_err();
 
         assert!(error.contains("WebSocket whitelist route is not configured"));
     }
 
     #[test]
     fn example_config_parses_with_both_whitelists() {
-        let config = Config::parse(include_str!("../proxy.toml.example")).unwrap();
+        let config = Config::parse(include_str!("../proxy.yaml.example")).unwrap();
 
         assert_eq!(config.listen.http_whitelist, vec!["couchbox"]);
         assert_eq!(config.listen.websocket_whitelist, vec!["couchbox", "music"]);

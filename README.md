@@ -10,18 +10,18 @@ A lightweight HTTP/HTTPS reverse proxy written in Rust. Routes requests to local
 
 ## Configuration
 
-Create `proxy.toml`:
+Create `proxy.yaml`:
 
-    [system]
-    tld = "example.com"
+    system:
+      tld: example.com
 
-    [names]
-    api = 3000
-    web = 8080
+    names:
+      api: 3000
+      web: 8080
 
-    [tls]
-    cert = "./certs/cert.pem"
-    key = "./certs/key.pem"
+    tls:
+      cert: "./certs/cert.pem"
+      key: "./certs/key.pem"
 
 ### Required settings
 
@@ -39,15 +39,15 @@ The configuration above creates these routes:
 
 ### Optional settings
 
-`[listen]` controls the listening address and ports. Its defaults are:
+`listen` controls the listening address and ports. Its defaults are:
 
-    [listen]
-    address = "0.0.0.0"
-    http_port = 80
-    https_port = 443
-    https_redirect = true
-    http_whitelist = ["api"]
-    websocket_whitelist = ["api", "web"]
+    listen:
+      address: "0.0.0.0"
+      http_port: 80
+      https_port: 443
+      https_redirect: true
+      http_whitelist: ["api"]
+      websocket_whitelist: ["api", "web"]
 
 - `http_whitelist`: Route names from `[names]` that should be proxied over HTTP without redirect. They remain available over HTTPS too. Defaults to an empty list, so HTTPS redirection is enabled for every route.
 - `websocket_whitelist`: Route names from `[names]` allowed to upgrade to WebSockets; defaults to an empty list. With `https_redirect = true`, a route must also be in `http_whitelist` to use plain `ws://`; otherwise clients should use `wss://`. Other routes reject upgrades.
@@ -58,13 +58,18 @@ Start with the default configuration:
 
     ./target/release/revr
 
+Show command-line help or version:
+
+    ./target/release/revr --help
+    ./target/release/revr --version
+
 Specify a configuration file:
 
-    ./target/release/revr /etc/revr/proxy.toml
+    ./target/release/revr /etc/revr/proxy.yaml
 
 Alternatively, set `REVR_CONFIG`.
 
-Configuration priority: command-line argument, `REVR_CONFIG`, then `proxy.toml`.
+Configuration priority: command-line argument, `REVR_CONFIG`, then `proxy.yaml`.
 
 ## DNS
 
@@ -89,7 +94,7 @@ Customize the log file and log level:
 
 - Upstream services must listen on localhost.
 - TLS terminates at Revr; upstream connections use HTTP.
-- HTTP-to-HTTPS redirection can be disabled with `https_redirect = false`.
+- HTTP-to-HTTPS redirection can be disabled with `https_redirect: false`.
 - Configuration changes require a restart.
 - WebSocket extension negotiation and automatic certificate management are not supported.
 

@@ -1,6 +1,5 @@
-
 /target/
 /certs/
 *.log
 .env
-proxy.toml
+proxy.yaml

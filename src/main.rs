@@ -8,6 +8,44 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilte
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    let mut config_arg = None;
+    let mut positional_only = false;
+
+    for arg in env::args().skip(1) {
+        if !positional_only {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    print_help();
+                    return Ok(());
+                }
+                "-v" | "--version" => {
+                    println!("revr {}", env!("CARGO_PKG_VERSION"));
+                    return Ok(());
+                }
+                "--" => {
+                    positional_only = true;
+                    continue;
+                }
+                _ if arg.starts_with('-') => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("Unknown option: {arg}"),
+                    )
+                    .into());
+                }
+                _ => {}
+            }
+        }
+
+        if config_arg.replace(arg).is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Only one configuration file may be specified",
+            )
+            .into());
+        }
+    }
+
     rustls::crypto::ring::default_provider()
         .install_default()
         .map_err(|_| std::io::Error::other("Failed to install Rustls ring crypto provider"))?;
@@ -39,10 +77,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         )
         .init();
 
-    let config_path = env::args()
-        .nth(1)
+    let config_path = config_arg
         .or_else(|| env::var("REVR_CONFIG").ok())
-        .unwrap_or_else(|| "proxy.toml".into());
+        .unwrap_or_else(|| "proxy.yaml".into());
 
     let config = Config::load(&config_path).map_err(std::io::Error::other)?;
 
@@ -143,4 +180,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .map_err(|error| std::io::Error::other(error.to_string()))?;
 
     Ok(())
+}
+
+fn print_help() {
+    println!(
+        "revr {}\n\
+         A lightweight hostname-based reverse proxy.\n\
+         \n\
+         Usage: revr [OPTIONS] [CONFIG]\n\
+         \n\
+         Arguments:\n\
+           [CONFIG]  Configuration file (default: proxy.yaml; overridden by REVR_CONFIG)\n\
+         \n\
+         Options:\n\
+           -h, --help     Print help\n\
+           -v, --version  Print version",
+        env!("CARGO_PKG_VERSION")
+    );
 }
