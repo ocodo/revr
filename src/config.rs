@@ -87,6 +87,12 @@ impl ListenConfig {
 pub struct TlsConfig {
     pub cert: PathBuf,
     pub key: PathBuf,
+
+    #[serde(default)]
+    pub ca_cert: Option<PathBuf>,
+
+    #[serde(default)]
+    pub ca_key: Option<PathBuf>,
 }
 
 impl Config {
@@ -191,6 +197,26 @@ impl Config {
             return Err("HTTP and HTTPS ports must be different".to_string());
         }
 
+        if self.tls.cert == self.tls.key {
+            return Err("TLS certificate and private key paths must be different".to_string());
+        }
+
+        match (&self.tls.ca_cert, &self.tls.ca_key) {
+            (Some(_), None) | (None, Some(_)) => {
+                return Err("TLS CA certificate and private key must be configured together".into())
+            }
+            (Some(ca_cert), Some(ca_key)) => {
+                if ca_cert == ca_key || ca_cert == &self.tls.cert || ca_cert == &self.tls.key {
+                    return Err("TLS CA certificate path must be separate from leaf certificate and key paths".into());
+                }
+
+                if ca_key == &self.tls.cert || ca_key == &self.tls.key {
+                    return Err("TLS CA private key path must be separate from leaf certificate and key paths".into());
+                }
+            }
+            (None, None) => {}
+        }
+
         Ok(())
     }
 }
@@ -287,5 +313,43 @@ mod tests {
 
         assert_eq!(config.listen.http_whitelist, vec!["couchbox"]);
         assert_eq!(config.listen.websocket_whitelist, vec!["couchbox", "music"]);
+    }
+
+    #[test]
+    fn ca_certificate_requires_its_private_key() {
+        let error = Config::parse(
+            r#"
+system:
+  tld: hub
+names:
+  books: 8080
+tls:
+  cert: cert.pem
+  key: key.pem
+  ca_cert: ca.pem
+"#,
+        )
+        .unwrap_err();
+
+        assert!(error.contains("TLS CA certificate and private key must be configured together"));
+    }
+
+    #[test]
+    fn ca_private_key_requires_its_certificate() {
+        let error = Config::parse(
+            r#"
+system:
+  tld: hub
+names:
+  books: 8080
+tls:
+  cert: cert.pem
+  key: key.pem
+  ca_key: ca-key.pem
+"#,
+        )
+        .unwrap_err();
+
+        assert!(error.contains("TLS CA certificate and private key must be configured together"));
     }
 }

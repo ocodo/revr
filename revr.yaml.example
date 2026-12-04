@@ -31,3 +31,7 @@ listen:
 tls:
   cert: "certs/fullchain.pem"
   key: "certs/san.key"
+  # Optional: enable automatic SAN leaf generation/refresh.
+  # The CA must be system-trusted; its subject CN must match system.tld.
+  # ca_cert: "certs/ocodoCA-ca.crt"
+  # ca_key: "certs/ocodoCA.key"
