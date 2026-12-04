@@ -35,7 +35,7 @@ Type=simple
 User=root
 Group=root
 WorkingDirectory=/mnt/home-ext/workspace/revr
-ExecStart=/usr/bin/revr /mnt/home-ext/workspace/revr/proxy.yaml
+ExecStart=/usr/bin/revr /mnt/home-ext/workspace/revr/revr.yaml
 Environment=RUST_LOG=revr=info
 Environment=REVR_LOG=/mnt/home-ext/workspace/revr/revr.log
 Restart=on-failure

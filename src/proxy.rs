@@ -160,20 +160,12 @@ async fn redirect_to_https(
     let hostname = match request_hostname(request.headers(), request.uri()) {
         Some(hostname) => hostname,
         None => {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "Missing or invalid hostname",
-            )
-            .await;
+            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname").await;
         }
     };
 
     if !state.routes.contains_key(&hostname) {
-        return error_response(
-            StatusCode::NOT_FOUND,
-            "No matching virtual host",
-        )
-        .await;
+        return error_response(StatusCode::NOT_FOUND, "No matching virtual host").await;
     }
 
     let path = request
@@ -213,11 +205,7 @@ async fn proxy(
         Some(hostname) => hostname,
         None => {
             tracing::warn!(peer = %peer, "Missing or invalid hostname");
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "Missing or invalid hostname",
-            )
-            .await;
+            return error_response(StatusCode::BAD_REQUEST, "Missing or invalid hostname").await;
         }
     };
 
@@ -229,11 +217,7 @@ async fn proxy(
                 host = %hostname,
                 "No matching virtual host"
             );
-            return error_response(
-                StatusCode::NOT_FOUND,
-                "No matching virtual host",
-            )
-            .await;
+            return error_response(StatusCode::NOT_FOUND, "No matching virtual host").await;
         }
     };
 
@@ -294,11 +278,7 @@ async fn proxy(
                 "Upstream request failed"
             );
 
-            return error_response(
-                StatusCode::BAD_GATEWAY,
-                "Upstream unavailable",
-            )
-            .await;
+            return error_response(StatusCode::BAD_GATEWAY, "Upstream unavailable").await;
         }
     };
 

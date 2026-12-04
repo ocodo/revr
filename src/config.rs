@@ -102,13 +102,13 @@ impl Config {
             let message = error.to_string();
             if message.contains("missing field `system`") || message.contains("missing field `tld`")
             {
-                "TLD not defined in proxy.yaml".to_string()
+                "TLD not defined in revr.yaml".to_string()
             } else if message.contains("missing field `tls`") {
-                "TLS configuration not defined in proxy.yaml".to_string()
+                "TLS configuration not defined in revr.yaml".to_string()
             } else if message.contains("missing field `cert`") {
-                "TLS certificate path not defined in proxy.yaml".to_string()
+                "TLS certificate path not defined in revr.yaml".to_string()
             } else if message.contains("missing field `key`") {
-                "TLS private key path not defined in proxy.yaml".to_string()
+                "TLS private key path not defined in revr.yaml".to_string()
             } else {
                 format!("Invalid YAML: {error}")
             }
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn example_config_parses_with_both_whitelists() {
-        let config = Config::parse(include_str!("../proxy.yaml.example")).unwrap();
+        let config = Config::parse(include_str!("../revr.yaml.example")).unwrap();
 
         assert_eq!(config.listen.http_whitelist, vec!["couchbox"]);
         assert_eq!(config.listen.websocket_whitelist, vec!["couchbox", "music"]);

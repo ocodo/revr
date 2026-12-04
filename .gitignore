@@ -2,4 +2,4 @@
 /certs/
 *.log
 .env
-proxy.yaml
+revr.yaml

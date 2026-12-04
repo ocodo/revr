@@ -79,7 +79,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let config_path = config_arg
         .or_else(|| env::var("REVR_CONFIG").ok())
-        .unwrap_or_else(|| "proxy.yaml".into());
+        .unwrap_or_else(|| "revr.yaml".into());
 
     let config = Config::load(&config_path).map_err(std::io::Error::other)?;
 
@@ -190,7 +190,7 @@ fn print_help() {
          Usage: revr [OPTIONS] [CONFIG]\n\
          \n\
          Arguments:\n\
-           [CONFIG]  Configuration file (default: proxy.yaml; overridden by REVR_CONFIG)\n\
+           [CONFIG]  Configuration file (default: revr.yaml; overridden by REVR_CONFIG)\n\
          \n\
          Options:\n\
            -h, --help     Print help\n\

@@ -10,7 +10,7 @@ A lightweight HTTP/HTTPS reverse proxy written in Rust. Routes requests to local
 
 ## Configuration
 
-Create `proxy.yaml`:
+Create `revr.yaml`:
 
     system:
       tld: example.com
@@ -65,11 +65,11 @@ Show command-line help or version:
 
 Specify a configuration file:
 
-    ./target/release/revr /etc/revr/proxy.yaml
+    ./target/release/revr /etc/revr/revr.yaml
 
 Alternatively, set `REVR_CONFIG`.
 
-Configuration priority: command-line argument, `REVR_CONFIG`, then `proxy.yaml`.
+Configuration priority: command-line argument, `REVR_CONFIG`, then `revr.yaml`.
 
 ## DNS
 
